@@ -1,118 +1,118 @@
 
-import { useState, useRef } from "react"
-import type { FormEvent } from "react"
+import { useState, useRef } from "react";
+import type { FormEvent } from "react";
 
-import supabase from "../lib/supabaseClient"
-import { triageTicket } from "../lib/triage"
-import { TICKET_STATUS } from "../data/constants"
+import supabase from "../lib/supabaseClient";
+import { triageTicket } from "../lib/triage";
+import { TICKET_STATUS } from "../data/constants";
 
 import type {
   TicketCategory,
   TicketPriority,
-} from "../types/database"
+} from "../types/database";
 
 type FormState = {
-  name: string
-  email: string
-  subject: string
-  description: string
-}
+  name: string;
+  email: string;
+  subject: string;
+  description: string;
+};
 
-type FormErrors = Partial<Record<keyof FormState, string>>
+type FormErrors = Partial<Record<keyof FormState, string>>;
 
 type SubmittedTicket = {
-  id: string
-  subject: string
-  category: TicketCategory
-  priority: TicketPriority
-  reasoning: string
-}
+  id: string;
+  subject: string;
+  category: TicketCategory;
+  priority: TicketPriority;
+  triageFailed: boolean;
+};
 
 const initialForm: FormState = {
   name: "",
   email: "",
   subject: "",
   description: "",
-}
+};
 
-const SOFT_DESCRIPTION_LIMIT = 5000
+const SOFT_DESCRIPTION_LIMIT = 5000;
+
+const PRIORITY_COLORS: Record<TicketPriority, string> = {
+  low: "bg-green-500/10 text-green-400 border-green-500/30",
+  medium: "bg-blue-500/10 text-blue-400 border-blue-500/30",
+  high: "bg-orange-500/10 text-orange-400 border-orange-500/30",
+  urgent: "bg-red-500/10 text-red-400 border-red-500/30",
+};
 
 export default function Home() {
-  const [form, setForm] = useState<FormState>(initialForm)
-  const [errors, setErrors] = useState<FormErrors>({})
-  const [isSaving, setIsSaving] = useState(false)
-  const [submitError, setSubmitError] = useState("")
+  const [form, setForm] = useState<FormState>(initialForm);
+  const [errors, setErrors] = useState<FormErrors>({});
+  const [isSaving, setIsSaving] = useState(false);
+  const [submitError, setSubmitError] = useState("");
   const [submitted, setSubmitted] =
-    useState<SubmittedTicket | null>(null)
+    useState<SubmittedTicket | null>(null);
 
-  const submittingRef = useRef(false)
+  const submittingRef = useRef(false);
 
   function setField(field: keyof FormState, value: string) {
-    setForm((f) => ({ ...f, [field]: value }))
+    setForm((f) => ({ ...f, [field]: value }));
 
     setErrors((prev) => ({
       ...prev,
       [field]: "",
-    }))
+    }));
 
-    setSubmitError("")
+    setSubmitError("");
   }
 
   function validateForm() {
-    const newErrors: FormErrors = {}
+    const newErrors: FormErrors = {};
 
-    const name = form.name.trim()
-    const email = form.email.trim()
-    const subject = form.subject.trim()
-    const description = form.description.trim()
+    const name = form.name.trim();
+    const email = form.email.trim();
+    const subject = form.subject.trim();
+    const description = form.description.trim();
 
     if (name.length < 2) {
-      newErrors.name = "Name must be at least 2 characters."
+      newErrors.name = "Name must be at least 2 characters.";
     }
 
-    // Validate email and store it in lowercase later.
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      newErrors.email = "Please enter a valid email address."
+      newErrors.email = "Please enter a valid email address.";
     }
 
     if (subject.length < 5) {
-      newErrors.subject = "Subject must be at least 5 characters."
+      newErrors.subject = "Subject must be at least 5 characters.";
     }
 
     if (description.length < 30) {
       newErrors.description =
-        "Description must be at least 30 characters."
+        "Description must be at least 30 characters.";
     }
 
-    setErrors(newErrors)
+    setErrors(newErrors);
 
-    return Object.keys(newErrors).length === 0
+    return Object.keys(newErrors).length === 0;
   }
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
+    e.preventDefault();
 
-    if (submittingRef.current) return
+    if (submittingRef.current) return;
 
-    if (!validateForm()) return
+    if (!validateForm()) return;
 
-    submittingRef.current = true
-    setIsSaving(true)
-    setSubmitError("")
+    submittingRef.current = true;
+    setIsSaving(true);
+    setSubmitError("");
 
     try {
-      const cleanName = form.name.trim()
-      const cleanEmail = form.email.trim().toLowerCase()
-      const cleanSubject = form.subject.trim()
-      const cleanDescription = form.description.trim()
+      const cleanName = form.name.trim();
+      const cleanEmail = form.email.trim().toLowerCase();
+      const cleanSubject = form.subject.trim();
+      const cleanDescription = form.description.trim();
 
-      // Step 1: Run AI triage.
-      const triage = await triageTicket(
-        cleanSubject,
-        cleanDescription
-      )
-
-      // Step 2: Insert ticket into Supabase.
+      // Step 1: Save the ticket with safe default values.
       const { data: ticket, error: ticketError } = await supabase
         .from("tickets")
         .insert({
@@ -120,68 +120,88 @@ export default function Home() {
           customer_email: cleanEmail,
           subject: cleanSubject,
           description: cleanDescription,
-          category: triage.category,
-          priority: triage.priority,
+          category: "other",
+          priority: "medium",
           status: TICKET_STATUS.OPEN,
         })
-        .select()
-        .single()
+        .select("id, subject, category, priority")
+        .single();
 
       if (ticketError || !ticket) {
-        console.error("Ticket insertion failed:", ticketError)
+        console.error("Ticket insertion failed:", ticketError);
+
         setSubmitError(
           "We couldn't submit your ticket right now. Please try again."
-        )
-        return
+        );
+
+        return;
       }
 
-      // Step 3: Insert AI log.
-      const { error: logError } = await supabase
-        .from("ai_logs")
-        .insert({
-          ticket_id: ticket.id,
-          ai_category: triage.category,
-          ai_priority: triage.priority,
-          ai_reasoning: triage.reasoning,
-        })
+      // Step 2: Call the Edge Function.
+      let triageFailed = false;
 
-      if (logError) {
-        console.error("AI log insertion failed:", logError)
+      try {
+        await triageTicket(ticket.id);
+      } catch (err) {
+        console.error("AI triage failed, ticket saved:", err);
+        triageFailed = true;
       }
 
-      // Step 4: Show confirmation.
+      // Step 3: Fetch the latest ticket decision from Supabase.
+      let finalCategory: TicketCategory = ticket.category;
+      let finalPriority: TicketPriority = ticket.priority;
+
+      try {
+        const { data: updatedTicket, error: fetchError } =
+          await supabase
+            .from("tickets")
+            .select("category, priority")
+            .eq("id", ticket.id)
+            .single();
+
+        if (fetchError || !updatedTicket) {
+          throw fetchError || new Error("Could not fetch updated ticket.");
+        }
+
+        finalCategory = updatedTicket.category;
+        finalPriority = updatedTicket.priority;
+      } catch (err) {
+        console.error("Could not fetch updated ticket:", err);
+        triageFailed = true;
+      }
+
+      // Step 4: Show the confirmation.
       setSubmitted({
         id: ticket.id,
         subject: ticket.subject,
-        category: triage.category,
-        priority: triage.priority,
-        reasoning: triage.reasoning,
-      })
+        category: finalCategory,
+        priority: finalPriority,
+        triageFailed,
+      });
 
-      setForm({ ...initialForm })
-      setErrors({})
+      setForm({ ...initialForm });
+      setErrors({});
     } catch (error) {
-      console.error("Submission error:", error)
+      console.error("Submission error:", error);
 
       setSubmitError(
         "Something went wrong. Please try again."
-      )
+      );
     } finally {
-      submittingRef.current = false
-      setIsSaving(false)
+      submittingRef.current = false;
+      setIsSaving(false);
     }
   }
 
   function handleNewTicket() {
-    setForm({ ...initialForm })
-    setErrors({})
-    setSubmitError("")
-    setSubmitted(null)
+    setForm({ ...initialForm });
+    setErrors({});
+    setSubmitError("");
+    setSubmitted(null);
   }
 
   return (
     <div className="min-h-screen bg-slate-950 text-white">
-
       {/* Hero Section */}
       <section className="text-center py-16 px-4">
         <h1 className="text-4xl font-bold mb-4">
@@ -194,11 +214,9 @@ export default function Home() {
       </section>
 
       <section className="max-w-xl mx-auto px-4 pb-16">
-
         {/* Confirmation Panel */}
         {submitted ? (
           <div className="bg-slate-900 border border-slate-800 rounded-xl p-8 text-center shadow-lg">
-
             <div className="flex justify-center mb-5">
               <div className="bg-green-500/10 rounded-full p-4">
                 <svg
@@ -221,13 +239,34 @@ export default function Home() {
               Ticket Submitted Successfully!
             </h2>
 
-            <p className="text-white font-medium mb-3">
+            <p className="text-white font-medium mb-4">
               {submitted.subject}
             </p>
 
-            <p className="text-slate-400 text-sm leading-6 mb-6">
-              Our AI has reviewed your ticket.
-            </p>
+            {submitted.triageFailed ? (
+              <p className="text-slate-400 text-sm leading-6 mb-6">
+                Your ticket is saved. Our AI will finish reviewing
+                it shortly.
+              </p>
+            ) : (
+              <div className="bg-slate-800 rounded-lg p-4 mb-6">
+                <p className="text-slate-300 text-sm mb-3">
+                  Our AI read your ticket:
+                </p>
+
+                <p className="text-white font-semibold capitalize mb-3">
+                  {submitted.category} - {submitted.priority} priority
+                </p>
+
+                <span
+                  className={`inline-block border rounded-full px-4 py-2 text-sm font-semibold capitalize ${
+                    PRIORITY_COLORS[submitted.priority]
+                  }`}
+                >
+                  {submitted.priority} priority
+                </span>
+              </div>
+            )}
 
             <div className="bg-slate-800 rounded-lg p-4 mb-6">
               <p className="text-xs text-slate-400 mb-1">
@@ -246,13 +285,10 @@ export default function Home() {
             >
               Submit another ticket
             </button>
-
           </div>
         ) : (
-
           /* Submit Ticket Form */
           <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-lg">
-
             <h2 className="text-2xl font-semibold mb-6">
               Submit a Ticket
             </h2>
@@ -265,12 +301,13 @@ export default function Home() {
             )}
 
             <form onSubmit={handleSubmit} className="space-y-5">
-
               {/* Name and Email */}
               <div className="grid sm:grid-cols-2 gap-4">
-
                 <div>
-                  <label htmlFor="customer-name" className="block text-sm text-slate-400 mb-2">
+                  <label
+                    htmlFor="customer-name"
+                    className="block text-sm text-slate-400 mb-2"
+                  >
                     Customer Name
                   </label>
 
@@ -292,7 +329,10 @@ export default function Home() {
                 </div>
 
                 <div>
-                  <label htmlFor="customer-email" className="block text-sm text-slate-400 mb-2">
+                  <label
+                    htmlFor="customer-email"
+                    className="block text-sm text-slate-400 mb-2"
+                  >
                     Customer Email
                   </label>
 
@@ -312,12 +352,14 @@ export default function Home() {
                     </p>
                   )}
                 </div>
-
               </div>
 
               {/* Subject */}
               <div>
-                <label htmlFor="ticket-subject" className="block text-sm text-slate-400 mb-2">
+                <label
+                  htmlFor="ticket-subject"
+                  className="block text-sm text-slate-400 mb-2"
+                >
                   Subject
                 </label>
 
@@ -340,7 +382,10 @@ export default function Home() {
 
               {/* Description */}
               <div>
-                <label htmlFor="ticket-description" className="block text-sm text-slate-400 mb-2">
+                <label
+                  htmlFor="ticket-description"
+                  className="block text-sm text-slate-400 mb-2"
+                >
                   Description
                 </label>
 
@@ -348,7 +393,9 @@ export default function Home() {
                   id="ticket-description"
                   rows={6}
                   value={form.description}
-                  onChange={(e) => setField("description", e.target.value)}
+                  onChange={(e) =>
+                    setField("description", e.target.value)
+                  }
                   placeholder="Describe your issue in detail..."
                   disabled={isSaving}
                   className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500 resize-y disabled:opacity-50"
@@ -408,12 +455,10 @@ export default function Home() {
 
                 {isSaving ? "Submitting..." : "Submit Ticket"}
               </button>
-
             </form>
           </div>
         )}
-
       </section>
     </div>
-  )
+  );
 }
