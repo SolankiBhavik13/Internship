@@ -1,11 +1,12 @@
 
-import { Link, useNavigate } from "react-router";
+import { Link } from "react-router";
+
 import type { Ticket, TicketStatus } from "../../types/database";
 
 import {
+  CATEGORY_COLORS,
   PRIORITY_COLORS,
   STATUS_COLORS,
-  CATEGORY_COLORS,
   TICKET_STATUS,
 } from "../../data/constants";
 
@@ -23,40 +24,31 @@ function TicketTable({
   onTicketStatusChange,
   updatingTicketId,
 }: TicketTableProps) {
-  const navigate = useNavigate();
+  function formatLabel(value: string) {
+    return value.charAt(0).toUpperCase() +
+      value.slice(1).replace(/_/g, " ");
+  }
+
+  function formatDate(date: string) {
+    return new Date(date).toLocaleDateString("en-IN", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  }
 
   return (
     <div className="overflow-x-auto rounded-xl border border-slate-700 bg-slate-900">
-      <table className="w-full min-w-[1000px] text-left">
-        <thead className="border-b border-slate-700 bg-slate-800">
-          <tr>
-            <th className="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-slate-300">
-              Subject
-            </th>
-
-            <th className="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-slate-300">
-              Customer
-            </th>
-
-            <th className="px-5 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-300">
-              Category
-            </th>
-
-            <th className="px-5 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-300">
-              Priority
-            </th>
-
-            <th className="px-5 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-300">
-              Status
-            </th>
-
-            <th className="px-5 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-300">
-              Created
-            </th>
-
-            <th className="px-5 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-300">
-              Actions
-            </th>
+      <table className="w-full min-w-[850px] text-left text-sm">
+        <thead className="border-b border-slate-700 bg-slate-800/70">
+          <tr className="text-xs uppercase tracking-wider text-slate-400">
+            <th className="px-5 py-4 font-semibold">Subject</th>
+            <th className="px-5 py-4 font-semibold">Customer</th>
+            <th className="px-5 py-4 font-semibold">Category</th>
+            <th className="px-5 py-4 font-semibold">Priority</th>
+            <th className="px-5 py-4 font-semibold">Status</th>
+            <th className="px-5 py-4 font-semibold">Created</th>
+            <th className="px-5 py-4 font-semibold">Actions</th>
           </tr>
         </thead>
 
@@ -67,91 +59,87 @@ function TicketTable({
             return (
               <tr
                 key={ticket.id}
-                onClick={() => navigate(`/ticket/${ticket.id}`)}
-                className="cursor-pointer transition-colors hover:bg-slate-800/50"
+                className="transition hover:bg-slate-800/50"
               >
                 {/* Subject */}
-                <td className="max-w-xs px-5 py-2.5">
+                <td className="px-5 py-4">
                   <Link
                     to={`/ticket/${ticket.id}`}
-                    onClick={(event) => event.stopPropagation()}
-                    title={ticket.subject}
-                    className="block truncate font-medium text-white hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    className="font-medium text-white transition hover:text-blue-400"
                   >
                     {ticket.subject}
                   </Link>
                 </td>
 
                 {/* Customer */}
-                <td className="px-5 py-2.5">
-                  <p className="text-sm font-medium text-slate-200">
+                <td className="px-5 py-4">
+                  <p className="font-medium text-slate-200">
                     {ticket.customer_name}
                   </p>
-
-                  <p className="text-xs text-slate-400">
+                  <p className="mt-1 text-xs text-slate-500">
                     {ticket.customer_email}
                   </p>
                 </td>
 
                 {/* Category */}
-                <td className="px-5 py-2.5 text-right">
+                <td className="px-5 py-4">
                   <span
-                    className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${CATEGORY_COLORS[ticket.category]}`}
+                    className={`inline-flex rounded-full px-3 py-1 text-xs font-medium ${
+                      CATEGORY_COLORS[ticket.category]
+                    }`}
                   >
-                    {ticket.category}
+                    {formatLabel(ticket.category)}
                   </span>
                 </td>
 
                 {/* Priority */}
-                <td className="px-5 py-2.5 text-right">
+                <td className="px-5 py-4">
                   <span
-                    className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${PRIORITY_COLORS[ticket.priority]}`}
+                    className={`inline-flex rounded-full px-3 py-1 text-xs font-medium ${
+                      PRIORITY_COLORS[ticket.priority]
+                    }`}
                   >
-                    {ticket.priority}
+                    {formatLabel(ticket.priority)}
                   </span>
                 </td>
 
                 {/* Status */}
-                <td className="px-5 py-2.5 text-right">
+                <td className="px-5 py-4">
                   <span
-                    className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${STATUS_COLORS[ticket.status]}`}
+                    className={`inline-flex rounded-full px-3 py-1 text-xs font-medium ${
+                      STATUS_COLORS[ticket.status]
+                    }`}
                   >
-                    {ticket.status.replace("_", " ")}
+                    {formatLabel(ticket.status)}
                   </span>
                 </td>
 
                 {/* Created */}
-                <td className="px-5 py-2.5 text-right text-sm text-slate-400">
-                  {new Date(ticket.created_at).toLocaleDateString()}
+                <td className="whitespace-nowrap px-5 py-4 text-slate-400">
+                  {formatDate(ticket.created_at)}
                 </td>
 
                 {/* Actions */}
-                <td className="px-5 py-2.5 text-right">
-                  {ticket.status === TICKET_STATUS.OPEN && (
+                <td className="px-5 py-4">
+                  {ticket.status === TICKET_STATUS.OPEN ? (
                     <button
                       type="button"
-                      disabled={isUpdating}
-                      onClick={(event) => {
-                        event.stopPropagation();
-
+                      disabled={isUpdating || updatingTicketId !== null}
+                      onClick={() =>
                         void onTicketStatusChange(
                           ticket.id,
                           TICKET_STATUS.IN_PROGRESS
-                        );
-                      }}
-                      className="cursor-pointer rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                        )
+                      }
+                      className="cursor-pointer rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {isUpdating ? "Starting..." : "Start"}
                     </button>
-                  )}
-
-                  {ticket.status === TICKET_STATUS.IN_PROGRESS && (
-                    <span className="text-xs font-medium text-blue-400">
-                      In Progress
+                  ) : ticket.status === TICKET_STATUS.IN_PROGRESS ? (
+                    <span className="text-xs font-medium text-amber-400">
+                      In progress
                     </span>
-                  )}
-
-                  {ticket.status === TICKET_STATUS.RESOLVED && (
+                  ) : (
                     <span className="text-xs font-medium text-green-400">
                       Completed
                     </span>
