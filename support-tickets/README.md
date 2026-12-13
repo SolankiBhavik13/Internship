@@ -152,3 +152,32 @@ The Gemini API key is stored securely in Supabase Secrets
 and is never exposed to the frontend.
 
 No Gemini AI call is implemented yet.
+
+
+
+## URL-Driven Dashboard Filters
+
+The dashboard uses URL query parameters to manage status and category filters.
+
+Example URL:
+
+`/dashboard?status=open&category=technical`
+
+### Features
+
+- Selecting a status updates the URL.
+- Selecting a category updates the URL.
+- Both filters can be combined.
+- Filters are restored when opening a shared URL.
+- Browser Back and Forward restore previous filter selections.
+- Default filters are removed from the URL.
+- Invalid filter values fall back to "all".
+- Unknown query parameters are ignored during filtering.
+- Clear Filters removes all query parameters and clears the search.
+
+### Example URLs
+
+- `/dashboard` - Show all tickets.
+- `/dashboard?status=open` - Show open tickets.
+- `/dashboard?category=technical` - Show technical tickets.
+- `/dashboard?status=open&category=technical` - Show open technical tickets.

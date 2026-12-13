@@ -1,5 +1,6 @@
 
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import supabase from "../lib/supabaseClient";
 import PageHeader from "../components/ui/PageHeader";
 import TicketTable from "../components/tickets/TicketTable";
@@ -16,6 +17,26 @@ import {
   PRIORITY_ORDER,
 } from "../data/constants";
 
+// Validate status filter values
+function isStatusFilter(
+  value: string | null
+): value is TicketStatus {
+  return (
+    value !== null &&
+    Object.values(TICKET_STATUS).includes(value as TicketStatus)
+  );
+}
+
+// Validate category filter values
+function isCategoryFilter(
+  value: string | null
+): value is TicketCategory {
+  return (
+    value !== null &&
+    Object.values(TICKET_CATEGORY).includes(value as TicketCategory)
+  );
+}
+
 function Dashboard() {
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -24,14 +45,54 @@ function Dashboard() {
 
   const [query, setQuery] = useState("");
 
-  const [statusFilter, setStatusFilter] =
-    useState<"all" | TicketStatus>("all");
+  // URL-based filter state
+  const [params, setParams] = useSearchParams();
 
-  const [categoryFilter, setCategoryFilter] =
-    useState<"all" | TicketCategory>("all");
+  const statusValue = params.get("status");
+  const categoryValue = params.get("category");
+
+  const statusFilter: "all" | TicketStatus =
+    statusValue === null || statusValue === "all"
+      ? "all"
+      : isStatusFilter(statusValue)
+        ? statusValue
+        : "all";
+
+  const categoryFilter: "all" | TicketCategory =
+    categoryValue === null || categoryValue === "all"
+      ? "all"
+      : isCategoryFilter(categoryValue)
+        ? categoryValue
+        : "all";
 
   const [updatingTicketId, setUpdatingTicketId] =
     useState<string | null>(null);
+
+  // Update status filter in URL
+  function setStatusParam(next: "all" | TicketStatus) {
+    const nextParams = new URLSearchParams(params);
+
+    if (next === "all") {
+      nextParams.delete("status");
+    } else {
+      nextParams.set("status", next);
+    }
+
+    setParams(nextParams);
+  }
+
+  // Update category filter in URL
+  function setCategoryParam(next: "all" | TicketCategory) {
+    const nextParams = new URLSearchParams(params);
+
+    if (next === "all") {
+      nextParams.delete("category");
+    } else {
+      nextParams.set("category", next);
+    }
+
+    setParams(nextParams);
+  }
 
   // Fetch tickets from Supabase
   async function loadTickets() {
@@ -96,7 +157,7 @@ function Dashboard() {
         return;
       }
 
-      // Refresh the dashboard after successful update
+      // Refresh dashboard after successful update
       await loadTickets();
     } catch (err) {
       setActionError(
@@ -161,11 +222,10 @@ function Dashboard() {
     statusFilter !== "all" ||
     categoryFilter !== "all";
 
-  // Clear all filters and search
+  // Clear search and all URL filters
   function clearFilters() {
     setQuery("");
-    setStatusFilter("all");
-    setCategoryFilter("all");
+    setParams(new URLSearchParams());
   }
 
   return (
@@ -268,7 +328,7 @@ function Dashboard() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => setStatusFilter("all")}
+              onClick={() => setStatusParam("all")}
               className={`cursor-pointer rounded-full px-4 py-2 text-sm font-medium transition ${
                 statusFilter === "all"
                   ? "bg-blue-600 text-white"
@@ -287,7 +347,7 @@ function Dashboard() {
                 <button
                   type="button"
                   key={status}
-                  onClick={() => setStatusFilter(status)}
+                  onClick={() => setStatusParam(status)}
                   className={`cursor-pointer rounded-full px-4 py-2 text-sm font-medium transition ${
                     statusFilter === status
                       ? "bg-blue-600 text-white"
@@ -310,7 +370,7 @@ function Dashboard() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => setCategoryFilter("all")}
+              onClick={() => setCategoryParam("all")}
               className={`cursor-pointer rounded-full px-4 py-2 text-sm font-medium transition ${
                 categoryFilter === "all"
                   ? "bg-blue-600 text-white"
@@ -329,7 +389,7 @@ function Dashboard() {
                 <button
                   type="button"
                   key={category}
-                  onClick={() => setCategoryFilter(category)}
+                  onClick={() => setCategoryParam(category)}
                   className={`cursor-pointer rounded-full px-4 py-2 text-sm font-medium transition ${
                     categoryFilter === category
                       ? "bg-blue-600 text-white"
