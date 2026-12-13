@@ -7,6 +7,14 @@ import type { Ticket } from "../types/database";
 
 import { TICKET_STATUS } from "../data/constants";
 
+// Priority values used for sorting tickets
+const PRIORITY_ORDER: Record<string, number> = {
+  urgent: 4,
+  high: 3,
+  medium: 2,
+  low: 1,
+};
+
 function Dashboard() {
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -36,6 +44,20 @@ function Dashboard() {
     loadTickets();
   }, []);
 
+  // Sort tickets by priority (highest first), then oldest first.
+  // Always sort a copy to avoid mutating React state.
+  const sorted = [...tickets].sort((a, b) => {
+    const byPriority =
+      PRIORITY_ORDER[b.priority] - PRIORITY_ORDER[a.priority];
+
+    if (byPriority !== 0) return byPriority;
+
+    return (
+      new Date(a.created_at).getTime() -
+      new Date(b.created_at).getTime()
+    );
+  });
+
   // Calculate open ticket count
   const openCount = tickets.filter(
     (ticket) => ticket.status === TICKET_STATUS.OPEN
@@ -53,6 +75,9 @@ function Dashboard() {
         <p className="text-sm text-slate-400">
           {tickets.length} {tickets.length === 1 ? "ticket" : "tickets"} -{" "}
           {openCount} still open
+          <span className="ml-2 text-blue-400">
+            · Sorted by priority
+          </span>
         </p>
 
         <button
@@ -105,8 +130,8 @@ function Dashboard() {
           </p>
         </div>
       ) : (
-        /* Tickets Table */
-        <TicketTable tickets={tickets} />
+        /* Tickets Table - displays the sorted tickets */
+        <TicketTable tickets={sorted} />
       )}
     </div>
   );
