@@ -58,3 +58,12 @@ export type AiLog = {
   ai_reasoning: string;
   created_at: string;
 };
+
+// Ticket Comment Type
+export type TicketComment = {
+  id: string;
+  ticket_id: string;
+  agent_id: string | null;
+  comment: string;
+  created_at: string;
+};

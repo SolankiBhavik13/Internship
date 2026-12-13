@@ -1,10 +1,22 @@
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+
 import { Link, useParams } from "react-router";
 
 import supabase from "../lib/supabaseClient";
 
-import type { Ticket, AiLog } from "../types/database";
+import type {
+  Ticket,
+  AiLog,
+  TicketComment,
+} from "../types/database";
+
+import { useAuth } from "../context/AuthContext";
 
 import {
   CATEGORY_COLORS,
@@ -13,12 +25,19 @@ import {
 } from "../data/constants";
 
 import AiReasoningPanel from "../components/tickets/AiReasoningPanel";
+import CommentThread from "../components/tickets/CommentThread";
+
+type CommentWithAgent = TicketComment & {
+  agents: { name: string } | null;
+};
 
 function TicketDetail() {
   const { id } = useParams();
+  const { agent } = useAuth();
 
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [aiLogs, setAiLogs] = useState<AiLog[]>([]);
+  const [comments, setComments] = useState<CommentWithAgent[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -27,8 +46,11 @@ function TicketDetail() {
   const [isRunning, setIsRunning] = useState(false);
   const [triageError, setTriageError] = useState<string | null>(null);
 
-  // Prevent multiple simultaneous AI requests
+  const [isSubmittingComment, setIsSubmittingComment] = useState(false);
+  const [commentError, setCommentError] = useState<string | null>(null);
+
   const runningRef = useRef(false);
+  const submittingCommentRef = useRef(false);
 
   // Fetch ticket and AI logs
   const loadTicketData = useCallback(
@@ -40,16 +62,13 @@ function TicketDetail() {
       setError(null);
 
       try {
-        // Fetch ticket
         const { data, error: dbError } = await supabase
           .from("tickets")
           .select("*")
           .eq("id", ticketId)
           .maybeSingle();
 
-        if (dbError) {
-          throw dbError;
-        }
+        if (dbError) throw dbError;
 
         if (!data) {
           setTicket(null);
@@ -61,16 +80,13 @@ function TicketDetail() {
         setTicket(data as Ticket);
         setNotFound(false);
 
-        // Fetch AI logs (latest first)
         const { data: logs, error: logsError } = await supabase
           .from("ai_logs")
           .select("*")
           .eq("ticket_id", ticketId)
           .order("created_at", { ascending: false });
 
-        if (logsError) {
-          throw logsError;
-        }
+        if (logsError) throw logsError;
 
         setAiLogs((logs ?? []) as AiLog[]);
       } catch (err) {
@@ -88,7 +104,28 @@ function TicketDetail() {
     []
   );
 
-  // Load ticket whenever ID changes
+  // Fetch comments oldest first
+  const loadComments = useCallback(async () => {
+    if (!id) return false;
+
+    setCommentError(null);
+
+    const { data, error: commentsError } = await supabase
+      .from("ticket_comments")
+      .select("*, agents(name)")
+      .eq("ticket_id", id)
+      .order("created_at", { ascending: true });
+
+    if (commentsError) {
+      setCommentError(commentsError.message);
+      return false;
+    }
+
+    setComments((data ?? []) as CommentWithAgent[]);
+    return true;
+  }, [id]);
+
+  // Load ticket and comments when the page opens
   useEffect(() => {
     if (!id) {
       setNotFound(true);
@@ -98,12 +135,15 @@ function TicketDetail() {
 
     setTicket(null);
     setAiLogs([]);
+    setComments([]);
     setError(null);
+    setCommentError(null);
     setNotFound(false);
     setTriageError(null);
 
     void loadTicketData(id);
-  }, [id, loadTicketData]);
+    void loadComments();
+  }, [id, loadTicketData, loadComments]);
 
   // Run AI Triage
   async function runTriage() {
@@ -116,9 +156,7 @@ function TicketDetail() {
     try {
       const { error: functionError } =
         await supabase.functions.invoke("triage-ticket", {
-          body: {
-            ticketId: id,
-          },
+          body: { ticketId: id },
         });
 
       if (functionError) {
@@ -127,12 +165,7 @@ function TicketDetail() {
         );
       }
 
-      // Refresh ticket and AI logs after successful triage
       await loadTicketData(id, false);
-
-      if (error) {
-        throw new Error(error);
-      }
     } catch (err) {
       setTriageError(
         err instanceof Error
@@ -142,6 +175,52 @@ function TicketDetail() {
     } finally {
       runningRef.current = false;
       setIsRunning(false);
+    }
+  }
+
+  // Add a comment as the signed-in agent
+  async function addComment(comment: string): Promise<boolean> {
+    if (!id || !agent || submittingCommentRef.current) {
+      return false;
+    }
+
+    submittingCommentRef.current = true;
+    setIsSubmittingComment(true);
+    setCommentError(null);
+
+    try {
+      const { error: insertError } = await supabase
+        .from("ticket_comments")
+        .insert({
+          ticket_id: id,
+          agent_id: agent.id,
+          comment: comment.trim(),
+        });
+
+      if (insertError) {
+        throw insertError;
+      }
+
+      await loadComments();
+
+      return true;
+    } catch (err) {
+  console.error("Comment submission error:", err);
+
+  const message =
+    err &&
+    typeof err === "object" &&
+    "message" in err &&
+    typeof err.message === "string"
+      ? err.message
+      : "Unable to add comment. Please try again.";
+
+  setCommentError(message);
+
+  return false;
+}finally {
+      submittingCommentRef.current = false;
+      setIsSubmittingComment(false);
     }
   }
 
@@ -171,7 +250,7 @@ function TicketDetail() {
     );
 
     if (!Number.isFinite(seconds)) return "Date unavailable";
-    if (seconds < 0 || seconds < 60) return "Just now";
+    if (seconds < 60) return "Just now";
 
     if (seconds < 3600) {
       return `${Math.floor(seconds / 60)} minutes ago`;
@@ -247,10 +326,8 @@ function TicketDetail() {
     );
   }
 
-  // Ticket Details
   return (
     <div className="space-y-6">
-
       {/* Back Link */}
       <Link
         to="/dashboard"
@@ -269,7 +346,6 @@ function TicketDetail() {
           {ticket.subject}
         </h1>
 
-        {/* Category, Priority and Status */}
         <div className="mt-4 flex flex-wrap gap-2">
           <span
             className={`rounded-full px-3 py-1 text-xs font-medium ${
@@ -296,7 +372,6 @@ function TicketDetail() {
           </span>
         </div>
 
-        {/* Created Date */}
         <div className="mt-5 border-t border-slate-800 pt-4">
           <p className="text-sm text-slate-400">
             Created {formatDate(ticket.created_at)}
@@ -364,6 +439,13 @@ function TicketDetail() {
         </div>
       </div>
 
+      {/* Comment Thread */}
+      <CommentThread
+        comments={comments}
+        onAddComment={addComment}
+        isSubmitting={isSubmittingComment}
+        error={commentError}
+      />
     </div>
   );
 }
