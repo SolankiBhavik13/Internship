@@ -47,3 +47,14 @@ export type Ticket = {
   assigned_to: string | null;
   created_at: string;
 };
+
+
+// AI Log Type
+export type AiLog = {
+  id: string;
+  ticket_id: string;
+  ai_category: TicketCategory;
+  ai_priority: TicketPriority;
+  ai_reasoning: string;
+  created_at: string;
+};

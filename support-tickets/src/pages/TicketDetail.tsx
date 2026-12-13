@@ -1,10 +1,10 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 
 import supabase from "../lib/supabaseClient";
 
-import type { Ticket } from "../types/database";
+import type { Ticket, AiLog } from "../types/database";
 
 import {
   CATEGORY_COLORS,
@@ -12,45 +12,67 @@ import {
   STATUS_COLORS,
 } from "../data/constants";
 
+import AiReasoningPanel from "../components/tickets/AiReasoningPanel";
+
 function TicketDetail() {
   const { id } = useParams();
 
   const [ticket, setTicket] = useState<Ticket | null>(null);
+  const [aiLogs, setAiLogs] = useState<AiLog[]>([]);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
 
-  // Fetch ticket by ID
-  useEffect(() => {
-    async function loadTicket() {
-      if (!id) {
-        setNotFound(true);
-        setLoading(false);
-        return;
+  const [isRunning, setIsRunning] = useState(false);
+  const [triageError, setTriageError] = useState<string | null>(null);
+
+  // Prevent multiple simultaneous AI requests
+  const runningRef = useRef(false);
+
+  // Fetch ticket and AI logs
+  const loadTicketData = useCallback(
+    async (ticketId: string, showLoading = true) => {
+      if (showLoading) {
+        setLoading(true);
       }
 
-      setLoading(true);
       setError(null);
-      setNotFound(false);
-      setTicket(null);
 
       try {
+        // Fetch ticket
         const { data, error: dbError } = await supabase
           .from("tickets")
           .select("*")
-          .eq("id", id)
+          .eq("id", ticketId)
           .maybeSingle();
 
         if (dbError) {
-          setError(dbError.message);
+          throw dbError;
+        }
+
+        if (!data) {
+          setTicket(null);
+          setAiLogs([]);
+          setNotFound(true);
           return;
         }
 
-        if (data) {
-          setTicket(data as Ticket);
-        } else {
-          setNotFound(true);
+        setTicket(data as Ticket);
+        setNotFound(false);
+
+        // Fetch AI logs (latest first)
+        const { data: logs, error: logsError } = await supabase
+          .from("ai_logs")
+          .select("*")
+          .eq("ticket_id", ticketId)
+          .order("created_at", { ascending: false });
+
+        if (logsError) {
+          throw logsError;
         }
+
+        setAiLogs((logs ?? []) as AiLog[]);
       } catch (err) {
         setError(
           err instanceof Error
@@ -58,17 +80,77 @@ function TicketDetail() {
             : "An unexpected error occurred."
         );
       } finally {
-        setLoading(false);
+        if (showLoading) {
+          setLoading(false);
+        }
       }
+    },
+    []
+  );
+
+  // Load ticket whenever ID changes
+  useEffect(() => {
+    if (!id) {
+      setNotFound(true);
+      setLoading(false);
+      return;
     }
 
-    void loadTicket();
-  }, [id]);
+    setTicket(null);
+    setAiLogs([]);
+    setError(null);
+    setNotFound(false);
+    setTriageError(null);
+
+    void loadTicketData(id);
+  }, [id, loadTicketData]);
+
+  // Run AI Triage
+  async function runTriage() {
+    if (!id || runningRef.current) return;
+
+    runningRef.current = true;
+    setIsRunning(true);
+    setTriageError(null);
+
+    try {
+      const { error: functionError } =
+        await supabase.functions.invoke("triage-ticket", {
+          body: {
+            ticketId: id,
+          },
+        });
+
+      if (functionError) {
+        throw new Error(
+          functionError.message || "AI triage failed."
+        );
+      }
+
+      // Refresh ticket and AI logs after successful triage
+      await loadTicketData(id, false);
+
+      if (error) {
+        throw new Error(error);
+      }
+    } catch (err) {
+      setTriageError(
+        err instanceof Error
+          ? err.message
+          : "Unable to run AI triage. Please try again."
+      );
+    } finally {
+      runningRef.current = false;
+      setIsRunning(false);
+    }
+  }
 
   // Format labels
   function formatLabel(value: string) {
-    return value.charAt(0).toUpperCase() +
-      value.slice(1).replace(/_/g, " ");
+    return (
+      value.charAt(0).toUpperCase() +
+      value.slice(1).replace(/_/g, " ")
+    );
   }
 
   // Format date
@@ -226,6 +308,14 @@ function TicketDetail() {
         </div>
       </div>
 
+      {/* AI Reasoning Panel */}
+      <AiReasoningPanel
+        logs={aiLogs}
+        onRerun={runTriage}
+        isRunning={isRunning}
+        error={triageError}
+      />
+
       {/* Customer Information */}
       <div className="rounded-xl border border-slate-700 bg-slate-900 p-6">
         <h2 className="mb-4 text-lg font-semibold text-white">
@@ -272,13 +362,6 @@ function TicketDetail() {
         <div className="max-h-96 max-w-4xl overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-slate-800 bg-slate-950 p-5 text-sm leading-relaxed text-slate-300">
           {ticket.description}
         </div>
-      </div>
-
-      {/* Future AI Reasoning Panel */}
-      <div className="min-h-24 rounded-xl border border-dashed border-slate-700 bg-slate-900/50 p-6">
-        <p className="text-center text-sm text-slate-500">
-          AI reasoning panel will appear here.
-        </p>
       </div>
 
     </div>
