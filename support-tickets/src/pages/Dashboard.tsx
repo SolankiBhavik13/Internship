@@ -93,7 +93,7 @@ function Dashboard() {
         <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-5 text-red-400">
           Failed to load tickets: {error}
         </div>
-      ) : true ? (
+      ) : tickets.length === 0 ? (
         /* Empty State */
         <div className="rounded-xl border border-slate-700 bg-slate-900 p-12 text-center">
           <div className="mb-4 text-5xl">🎫</div>
