@@ -2,28 +2,10 @@
 import { useEffect, useState } from "react";
 import supabase from "../lib/supabaseClient";
 import PageHeader from "../components/ui/PageHeader";
+import TicketTable from "../components/tickets/TicketTable";
 import type { Ticket } from "../types/database";
 
-import {
-  PRIORITY_COLORS,
-  STATUS_COLORS,
-  CATEGORY_COLORS,
-  TICKET_STATUS,
-} from "../data/constants";
-
-function minutesAgo(dateString: string) {
-  const createdTime = new Date(dateString).getTime();
-  const difference = Date.now() - createdTime;
-
-  const minutes = Math.floor(difference / (1000 * 60));
-  const hours = Math.floor(difference / (1000 * 60 * 60));
-
-  if (minutes < 1) return "Just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  if (hours < 24) return `${hours}h ago`;
-
-  return new Date(dateString).toLocaleDateString();
-}
+import { TICKET_STATUS } from "../data/constants";
 
 function Dashboard() {
   const [tickets, setTickets] = useState<Ticket[]>([]);
@@ -111,7 +93,7 @@ function Dashboard() {
         <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-5 text-red-400">
           Failed to load tickets: {error}
         </div>
-      ) : tickets.length === 0 ? (
+      ) : true ? (
         /* Empty State */
         <div className="rounded-xl border border-slate-700 bg-slate-900 p-12 text-center">
           <div className="mb-4 text-5xl">🎫</div>
@@ -124,99 +106,7 @@ function Dashboard() {
         </div>
       ) : (
         /* Tickets Table */
-        <div className="overflow-x-auto rounded-xl border border-slate-700 bg-slate-900">
-          <table className="w-full min-w-[900px] text-left">
-            <thead className="border-b border-slate-700 bg-slate-800">
-              <tr>
-                <th className="px-5 py-4 text-sm font-semibold text-slate-300">
-                  Subject
-                </th>
-                <th className="px-5 py-4 text-sm font-semibold text-slate-300">
-                  Customer
-                </th>
-                <th className="px-5 py-4 text-right text-sm font-semibold text-slate-300">
-                  Category
-                </th>
-                <th className="px-5 py-4 text-right text-sm font-semibold text-slate-300">
-                  Priority
-                </th>
-                <th className="px-5 py-4 text-right text-sm font-semibold text-slate-300">
-                  Status
-                </th>
-                <th className="px-5 py-4 text-right text-sm font-semibold text-slate-300">
-                  Created
-                </th>
-              </tr>
-            </thead>
-
-            <tbody className="divide-y divide-slate-800">
-              {tickets.map((ticket) => (
-                <tr
-                  key={ticket.id}
-                  className="transition-colors hover:bg-slate-800/50"
-                >
-                  <td className="px-5 py-4 max-w-[250px]">
-                    <p
-                        className="font-medium text-white line-clamp-2 break-words"
-                        title={ticket.subject}
-                        >
-                          {ticket.subject}
-                    </p>
-                  </td>
-
-                  <td className="px-5 py-4">
-                    <p className="text-sm font-medium text-slate-200">
-                      {ticket.customer_name}
-                    </p>
-                    <p className="text-xs text-slate-400">
-                      {ticket.customer_email}
-                    </p>
-                  </td>
-
-                  <td className="px-5 py-4 text-right">
-                    <span
-                      className={`inline-block rounded-full px-3 py-1 text-xs font-medium ${CATEGORY_COLORS[ticket.category]}`}
-                    >
-                      {ticket.category}
-                    </span>
-                  </td>
-
-                  <td className="px-5 py-4 text-right">
-                    <span
-                      className={`inline-block rounded-full px-3 py-1 text-xs font-medium ${PRIORITY_COLORS[ticket.priority]}`}
-                    >
-                      {ticket.priority}
-                    </span>
-                  </td>
-
-                  <td className="px-5 py-4 text-right">
-                    <span
-                      className={`inline-block rounded-full px-3 py-1 text-xs font-medium ${STATUS_COLORS[ticket.status]}`}
-                    >
-                      {ticket.status.replace("_", " ")}
-                    </span>
-                  </td>
-
-                  {/* Created Date and Relative Time */}
-                  <td className="px-5 py-4 text-right text-sm text-slate-400">
-                    <p>
-                      {new Date(ticket.created_at).toLocaleDateString()}
-                    </p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {new Date(ticket.created_at).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </p>
-                    <p className="mt-1 text-xs text-blue-400">
-                      {minutesAgo(ticket.created_at)}
-                    </p>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <TicketTable tickets={tickets} />
       )}
     </div>
   );
