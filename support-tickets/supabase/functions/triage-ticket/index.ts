@@ -29,8 +29,7 @@ const corsHeaders = {
 // STEP 03: GEMINI CONFIGURATION
 // ==========================================
 
-const GEMINI_MODEL = "gemini-3.5-flash-lite"
-
+const GEMINI_MODEL = "gemini-3.5-flash-lite";
 // ==========================================
 // STEP 03: BUILD AI PROMPT
 // ==========================================
