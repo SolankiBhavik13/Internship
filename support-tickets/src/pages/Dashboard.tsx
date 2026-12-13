@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import supabase from "../lib/supabaseClient";
 import PageHeader from "../components/ui/PageHeader";
 import TicketTable from "../components/tickets/TicketTable";
+
 import type {
   Ticket,
   TicketStatus,
@@ -19,13 +20,18 @@ function Dashboard() {
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  // Filter states
+  const [query, setQuery] = useState("");
+
   const [statusFilter, setStatusFilter] =
     useState<"all" | TicketStatus>("all");
 
   const [categoryFilter, setCategoryFilter] =
     useState<"all" | TicketCategory>("all");
+
+  const [updatingTicketId, setUpdatingTicketId] =
+    useState<string | null>(null);
 
   // Fetch tickets from Supabase
   async function loadTickets() {
@@ -48,11 +54,73 @@ function Dashboard() {
 
   // Load tickets when Dashboard opens
   useEffect(() => {
-    loadTickets();
+    void loadTickets();
   }, []);
 
-  // Filter tickets by status and category
+  // Update ticket status in Supabase
+  async function changeTicketStatus(
+    ticketId: string,
+    status: TicketStatus
+  ): Promise<void> {
+    if (updatingTicketId) return;
+
+    setActionError(null);
+    setUpdatingTicketId(ticketId);
+
+    try {
+      const { data, error: updateError } = await supabase
+        .from("tickets")
+        .update({ status })
+        .eq("id", ticketId)
+        .select("id, status")
+        .maybeSingle();
+
+      if (updateError) {
+        setActionError(
+          `Failed to update ticket: ${updateError.message}`
+        );
+        return;
+      }
+
+      if (!data) {
+        setActionError(
+          "No ticket was updated. Supabase returned no updated row. Please check your UPDATE and SELECT RLS policies."
+        );
+        return;
+      }
+
+      if (data.status !== status) {
+        setActionError(
+          `Unexpected ticket status returned: ${data.status}`
+        );
+        return;
+      }
+
+      // Refresh the dashboard after successful update
+      await loadTickets();
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : "An unexpected error occurred while updating the ticket."
+      );
+    } finally {
+      setUpdatingTicketId(null);
+    }
+  }
+
+  // Search → Status → Category
+  const q = query.trim().toLowerCase();
+
   const visible = tickets
+    .filter((ticket) => {
+      return (
+        q === "" ||
+        ticket.subject.toLowerCase().includes(q) ||
+        ticket.customer_name.toLowerCase().includes(q) ||
+        ticket.customer_email.toLowerCase().includes(q)
+      );
+    })
     .filter((ticket) =>
       statusFilter === "all"
         ? true
@@ -64,8 +132,7 @@ function Dashboard() {
         : ticket.category === categoryFilter
     );
 
-  // Sort filtered tickets by priority, then oldest first
-  // Always sort a copy to avoid mutating React state.
+  // Sort by priority, then oldest first
   const sorted = [...visible].sort((a, b) => {
     const byPriority =
       PRIORITY_ORDER[b.priority] - PRIORITY_ORDER[a.priority];
@@ -78,7 +145,7 @@ function Dashboard() {
     );
   });
 
-  // Calculate open ticket count
+  // Count open tickets
   const openCount = tickets.filter(
     (ticket) => ticket.status === TICKET_STATUS.OPEN
   ).length;
@@ -90,10 +157,13 @@ function Dashboard() {
 
   // Check whether any filter is active
   const hasActiveFilters =
-    statusFilter !== "all" || categoryFilter !== "all";
+    query.trim() !== "" ||
+    statusFilter !== "all" ||
+    categoryFilter !== "all";
 
-  // Clear both filters
+  // Clear all filters and search
   function clearFilters() {
+    setQuery("");
     setStatusFilter("all");
     setCategoryFilter("all");
   }
@@ -120,9 +190,10 @@ function Dashboard() {
         </div>
 
         <button
-          onClick={loadTickets}
-          disabled={loading}
-          className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+          type="button"
+          onClick={() => void loadTickets()}
+          disabled={loading || updatingTicketId !== null}
+          className="flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -149,6 +220,45 @@ function Dashboard() {
       {/* Filters */}
       <div className="mb-6 space-y-4">
 
+        {/* Search */}
+        <div className="relative">
+          <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.35-4.35" />
+            </svg>
+          </div>
+
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search by subject, customer name or email..."
+            className="w-full rounded-lg border border-slate-700 bg-slate-900 py-3 pl-11 pr-11 text-sm text-white placeholder-slate-500 outline-none transition focus:border-blue-500"
+          />
+
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              className="absolute inset-y-0 right-0 flex cursor-pointer items-center px-4 text-slate-400 transition hover:text-white"
+              aria-label="Clear search"
+            >
+              ×
+            </button>
+          )}
+        </div>
+
         {/* Status Filters */}
         <div>
           <p className="mb-2 text-sm font-medium text-slate-300">
@@ -157,8 +267,9 @@ function Dashboard() {
 
           <div className="flex flex-wrap gap-2">
             <button
+              type="button"
               onClick={() => setStatusFilter("all")}
-              className={`rounded-full px-4 py-2 text-sm font-medium transition ${
+              className={`cursor-pointer rounded-full px-4 py-2 text-sm font-medium transition ${
                 statusFilter === "all"
                   ? "bg-blue-600 text-white"
                   : "bg-slate-800 text-slate-400 hover:bg-slate-700"
@@ -174,9 +285,10 @@ function Dashboard() {
 
               return (
                 <button
+                  type="button"
                   key={status}
                   onClick={() => setStatusFilter(status)}
-                  className={`rounded-full px-4 py-2 text-sm font-medium transition ${
+                  className={`cursor-pointer rounded-full px-4 py-2 text-sm font-medium transition ${
                     statusFilter === status
                       ? "bg-blue-600 text-white"
                       : "bg-slate-800 text-slate-400 hover:bg-slate-700"
@@ -197,8 +309,9 @@ function Dashboard() {
 
           <div className="flex flex-wrap gap-2">
             <button
+              type="button"
               onClick={() => setCategoryFilter("all")}
-              className={`rounded-full px-4 py-2 text-sm font-medium transition ${
+              className={`cursor-pointer rounded-full px-4 py-2 text-sm font-medium transition ${
                 categoryFilter === "all"
                   ? "bg-blue-600 text-white"
                   : "bg-slate-800 text-slate-400 hover:bg-slate-700"
@@ -214,9 +327,10 @@ function Dashboard() {
 
               return (
                 <button
+                  type="button"
                   key={category}
                   onClick={() => setCategoryFilter(category)}
-                  className={`rounded-full px-4 py-2 text-sm font-medium transition ${
+                  className={`cursor-pointer rounded-full px-4 py-2 text-sm font-medium transition ${
                     categoryFilter === category
                       ? "bg-blue-600 text-white"
                       : "bg-slate-800 text-slate-400 hover:bg-slate-700"
@@ -229,32 +343,39 @@ function Dashboard() {
           </div>
         </div>
 
-        {/* Clear Filters Button */}
+        {/* Clear Filters */}
         {hasActiveFilters && (
           <button
+            type="button"
             onClick={clearFilters}
-            className="text-sm font-medium text-blue-400 transition hover:text-blue-300"
+            className="cursor-pointer text-sm font-medium text-blue-400 transition hover:text-blue-300"
           >
             Clear filters ×
           </button>
         )}
       </div>
 
-      {/* Loading State */}
+      {/* Status Update Error */}
+      {actionError && (
+        <div className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-400">
+          {actionError}
+        </div>
+      )}
+
+      {/* Loading and Error States */}
       {loading ? (
         <div className="flex flex-col items-center justify-center py-16">
           <div className="h-10 w-10 animate-spin rounded-full border-4 border-slate-600 border-t-blue-500"></div>
+
           <p className="mt-4 text-slate-400">
             Loading tickets...
           </p>
         </div>
       ) : error ? (
-        /* Error State */
         <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-5 text-red-400">
           Failed to load tickets: {error}
         </div>
       ) : sorted.length === 0 ? (
-        /* Empty States */
         <div className="rounded-xl border border-slate-700 bg-slate-900 p-12 text-center">
           <div className="mb-4 text-5xl">🎫</div>
 
@@ -266,22 +387,26 @@ function Dashboard() {
 
           <p className="mt-2 text-slate-400">
             {hasActiveFilters
-              ? "Try changing your filters or clear them to see all tickets."
+              ? "Try changing your search or filters."
               : "No tickets yet - submit one from the home page."}
           </p>
 
           {hasActiveFilters && (
             <button
+              type="button"
               onClick={clearFilters}
-              className="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700"
+              className="mt-4 cursor-pointer rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700"
             >
               Clear filters
             </button>
           )}
         </div>
       ) : (
-        /* Tickets Table - displays filtered and sorted tickets */
-        <TicketTable tickets={sorted} />
+        <TicketTable
+          tickets={sorted}
+          onTicketStatusChange={changeTicketStatus}
+          updatingTicketId={updatingTicketId}
+        />
       )}
     </div>
   );
